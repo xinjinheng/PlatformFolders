@@ -20,6 +20,11 @@ endif()
 
 add_library(platform_folders ${PLATFORMFOLDERS_TYPE}
 	sago/platform_folders.cpp
+	sago/folder_priority_manager.cpp
+	sago/virtual_folder_manager.cpp
+	sago/file_sync_framework.cpp
+	sago/access_stats_manager.cpp
+	sago/folder_permission_proxy.cpp
 )
 
 set_target_properties(platform_folders PROPERTIES DEBUG_POSTFIX "${CMAKE_DEBUG_POSTFIX}")
@@ -41,7 +46,7 @@ target_include_directories(platform_folders PUBLIC
 
 # Define the header as public for installation
 set_target_properties(platform_folders PROPERTIES
-	PUBLIC_HEADER "sago/platform_folders.h"
+	PUBLIC_HEADER "sago/platform_folders.h;sago/folder_priority_manager.h;sago/virtual_folder_manager.h;sago/file_sync_framework.h;sago/access_stats_manager.h;sago/folder_permission_proxy.h"
 )
 
 # cxx_std_11 requires v3.8
