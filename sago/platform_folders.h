@@ -31,6 +31,111 @@ SOFTWARE.
 
 #include <vector>
 #include <string>
+#include <stdexcept>
+#include <functional>
+
+/**
+ * Platform identifiers for exception context
+ */
+enum class PlatformIdentifier {
+    WIN32,
+    LINUX,
+    MACOS,
+    UNKNOWN
+};
+
+/**
+ * Base exception class for all PlatformFolders exceptions
+ */
+class PlatformFoldersException : public std::exception {
+public:
+    PlatformFoldersException(PlatformIdentifier platform, const std::string& functionName, const std::string& message)
+        : platform(platform), functionName(functionName), message(message) {}
+    
+    const char* what() const noexcept override {
+        return message.c_str();
+    }
+    
+    PlatformIdentifier getPlatform() const noexcept {
+        return platform;
+    }
+    
+    const std::string& getFunctionName() const noexcept {
+        return functionName;
+    }
+    
+protected:
+    PlatformIdentifier platform;
+    std::string functionName;
+    std::string message;
+};
+
+/**
+ * Exception thrown when a null pointer is accessed
+ */
+class NullPtrAccessException : public PlatformFoldersException {
+public:
+    NullPtrAccessException(PlatformIdentifier platform, const std::string& functionName, const std::string& message)
+        : PlatformFoldersException(platform, functionName, "Null pointer access: " + message) {}
+};
+
+/**
+ * Exception thrown when a system call fails
+ */
+class SystemCallFailedException : public PlatformFoldersException {
+public:
+    SystemCallFailedException(PlatformIdentifier platform, const std::string& functionName, long errorCode, const std::string& message)
+        : PlatformFoldersException(platform, functionName, message), errorCode(errorCode) {}
+    
+    long getErrorCode() const noexcept {
+        return errorCode;
+    }
+    
+private:
+    long errorCode;
+};
+
+/**
+ * Exception thrown when an environment variable is invalid
+ */
+class EnvVarInvalidException : public PlatformFoldersException {
+public:
+    EnvVarInvalidException(PlatformIdentifier platform, const std::string& functionName, const std::string& varName, const std::string& message)
+        : PlatformFoldersException(platform, functionName, "Invalid environment variable '" + varName + "': " + message) {}
+};
+
+/**
+ * Exception thrown when a path validation fails
+ */
+class PathValidationException : public PlatformFoldersException {
+public:
+    PathValidationException(PlatformIdentifier platform, const std::string& functionName, const std::string& path, const std::string& message)
+        : PlatformFoldersException(platform, functionName, "Path validation failed for '" + path + "': " + message) {}
+};
+
+/**
+ * Error logging callback type
+ */
+typedef std::function<void(const std::string&)> ErrorLogger;
+
+/**
+ * Set a custom error logger
+ * @param logger The custom logger function
+ */
+void setErrorLogger(ErrorLogger logger);
+
+/**
+ * Get the current platform identifier
+ * @return The current platform
+ */
+PlatformIdentifier getCurrentPlatform();
+
+/**
+ * Convert platform identifier to string
+ * @param platform The platform identifier
+ * @return String representation of the platform
+ */
+std::string platformToString(PlatformIdentifier platform);
 
 /**
  * The namespace I use for common function. Nothing special about it.
