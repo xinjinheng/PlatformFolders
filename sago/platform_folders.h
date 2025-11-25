@@ -31,6 +31,92 @@ SOFTWARE.
 
 #include <vector>
 #include <string>
+#include <exception>
+#include <stdexcept>
+
+// 编译选项：异常处理模式
+#ifndef PLATFORMFOLDERS_EXCEPTION_MODE
+#define PLATFORMFOLDERS_EXCEPTION_MODE THROW
+#endif
+
+// 编译选项：遗留模式（兼容旧版本无异常接口）
+#ifndef PLATFORMFOLDERS_LEGACY_MODE
+#define PLATFORMFOLDERS_LEGACY_MODE 0
+#endif
+
+// 平台标识枚举
+enum class PlatformId {
+    UNKNOWN,
+    WIN32,
+    LINUX,
+    MACOS
+};
+
+// 基础异常类
+class PlatformFoldersException : public std::exception {
+public:
+    PlatformFoldersException(PlatformId platform, const std::string& functionName, const std::string& message);
+    virtual ~PlatformFoldersException() noexcept = default;
+    
+    const char* what() const noexcept override;
+    PlatformId getPlatform() const noexcept;
+    const std::string& getFunctionName() const noexcept;
+    const std::string& getMessage() const noexcept;
+    
+private:
+    PlatformId platform_;
+    std::string functionName_;
+    std::string message_;
+    std::string what_;
+};
+
+// 空指针访问异常
+class NullPtrAccessException : public PlatformFoldersException {
+public:
+    NullPtrAccessException(PlatformId platform, const std::string& functionName, const std::string& message);
+};
+
+// 系统调用失败异常
+class SystemCallFailedException : public PlatformFoldersException {
+public:
+    SystemCallFailedException(PlatformId platform, const std::string& functionName, const std::string& message, int errorCode);
+    
+    int getErrorCode() const noexcept;
+    
+private:
+    int errorCode_;
+};
+
+// 环境变量无效异常
+class EnvVarInvalidException : public PlatformFoldersException {
+public:
+    EnvVarInvalidException(PlatformId platform, const std::string& functionName, const std::string& envVarName, const std::string& message);
+    
+    const std::string& getEnvVarName() const noexcept;
+    
+private:
+    std::string envVarName_;
+};
+
+// 路径验证失败异常
+class PathValidationException : public PlatformFoldersException {
+public:
+    PathValidationException(PlatformId platform, const std::string& functionName, const std::string& path, const std::string& message);
+    
+    const std::string& getPath() const noexcept;
+    
+private:
+    std::string path_;
+};
+
+// 错误日志回调类型
+typedef void (*ErrorLoggerCallback)(const std::string& message);
+
+// 设置自定义错误日志函数
+void setErrorLogger(ErrorLoggerCallback callback);
+
+// 获取当前平台标识
+PlatformId getCurrentPlatform();
 
 /**
  * The namespace I use for common function. Nothing special about it.
