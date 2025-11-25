@@ -31,11 +31,99 @@ SOFTWARE.
 
 #include <vector>
 #include <string>
+#include <stdexcept>
+#include <string>
+
+// 异常模式枚举
+enum class PlatformFoldersExceptionMode {
+    THROW,      // 默认，抛出异常
+    RETURN_EMPTY, // 返回空字符串并记录日志
+    CALLBACK    // 触发自定义错误回调
+};
+
+// 错误回调函数类型
+typedef void (*PlatformFoldersErrorCallback)(const std::string& platform, int error_code, const std::string& function_name, const std::string& description);
+
+// 设置错误回调函数
+void setErrorLogger(PlatformFoldersErrorCallback callback);
+
+// 设置异常模式
+void setExceptionMode(PlatformFoldersExceptionMode mode);
+
+// 基础异常类
+class PlatformFoldersException : public std::exception {
+public:
+    PlatformFoldersException(const std::string& platform, int error_code, const std::string& function_name, const std::string& description);
+    virtual ~PlatformFoldersException() noexcept override = default;
+    virtual const char* what() const noexcept override;
+    const std::string& getPlatform() const noexcept;
+    int getErrorCode() const noexcept;
+    const std::string& getFunctionName() const noexcept;
+    const std::string& getDescription() const noexcept;
+
+private:
+    std::string platform_;
+    int error_code_;
+    std::string function_name_;
+    std::string description_;
+    mutable std::string what_;
+};
+
+// 空指针访问异常
+class NullPtrAccessException : public PlatformFoldersException {
+public:
+    NullPtrAccessException(const std::string& platform, const std::string& function_name, const std::string& description);
+};
+
+// 系统调用失败异常
+class SystemCallFailedException : public PlatformFoldersException {
+public:
+    SystemCallFailedException(const std::string& platform, int error_code, const std::string& function_name, const std::string& description);
+};
+
+// 环境变量无效异常
+class EnvVarInvalidException : public PlatformFoldersException {
+public:
+    EnvVarInvalidException(const std::string& platform, const std::string& function_name, const std::string& description);
+};
+
+// 路径验证失败异常
+class PathValidationException : public PlatformFoldersException {
+public:
+    PathValidationException(const std::string& platform, const std::string& function_name, const std::string& description);
+};
+
+// 越界访问异常
+class OutOfRangeException : public PlatformFoldersException {
+public:
+    OutOfRangeException(const std::string& platform, const std::string& function_name, const std::string& description);
+};
 
 /**
  * The namespace I use for common function. Nothing special about it.
  */
 namespace sago {
+
+// 全局异常模式
+extern PlatformFoldersExceptionMode g_exception_mode;
+
+// 全局错误回调
+extern PlatformFoldersErrorCallback g_error_callback;
+
+// 记录错误日志
+void logError(const std::string& platform, int error_code, const std::string& function_name, const std::string& description);
+
+// 处理错误，根据当前异常模式决定抛出异常、返回空字符串或触发回调
+bool handleError(const std::string& platform, int error_code, const std::string& function_name, const std::string& description);
+
+// 检查空指针
+void checkNullPtr(const void* ptr, const std::string& platform, const std::string& function_name, const std::string& description);
+
+// 检查路径有效性
+void checkPathValidity(const std::string& path, const std::string& platform, const std::string& function_name, const std::string& description);
+
+// 检查容器越界
+void checkContainerBounds(size_t index, size_t size, const std::string& platform, const std::string& function_name, const std::string& description);
 
 #ifndef DOXYGEN_SHOULD_SKIP_THIS
 namespace internal {
@@ -44,7 +132,17 @@ void appendExtraFoldersTokenizer(const char* envName, const char* envValue, std:
 #endif
 #ifdef _WIN32
 std::string win32_utf16_to_utf8(const wchar_t* wstr);
+std::wstring win32_utf8_to_utf16(const char* str);
 #endif
+
+namespace internal {
+/**
+ * Checks if a directory exists and creates it if it doesn't.
+ * @param path The path to the directory to check/create.
+ * @return True if the directory exists or was successfully created, false otherwise.
+ */
+bool createDirectoryIfNotExists(const std::string& path);
+}
 #ifndef _WIN32
 std::string getHome();
 #endif

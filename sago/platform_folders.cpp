@@ -38,6 +38,79 @@ SOFTWARE.
 #include <unistd.h>
 
 namespace sago {
+
+// 全局异常模式
+PlatformFoldersExceptionMode g_exception_mode = PlatformFoldersExceptionMode::kExceptionMode;
+
+// 全局错误回调
+PlatformFoldersErrorCallback g_error_callback = nullptr;
+
+// 记录错误日志
+void logError(const std::string& platform, int error_code, const std::string& function_name, const std::string& description) {
+	std::cerr << "PlatformFolders Error [" << platform << "]: " << function_name << " failed with code " << error_code << ": " << description << std::endl;
+}
+
+// 处理错误，根据当前异常模式决定抛出异常、返回空字符串或触发回调
+bool handleError(const std::string& platform, int error_code, const std::string& function_name, const std::string& description) {
+	logError(platform, error_code, function_name, description);
+
+	if (g_error_callback != nullptr) {
+		g_error_callback(platform, error_code, function_name, description);
+	}
+
+	if (g_exception_mode == PlatformFoldersExceptionMode::kExceptionMode) {
+		throw PlatformFoldersSystemCallException(platform, error_code, function_name, description);
+	}
+
+	// 在容错模式下返回false表示错误
+	return false;
+}
+
+// 检查空指针
+void checkNullPtr(const void* ptr, const std::string& platform, const std::string& function_name, const std::string& description) {
+	if (ptr == nullptr) {
+		logError(platform, -1, function_name, description);
+
+		if (g_error_callback != nullptr) {
+			g_error_callback(platform, -1, function_name, description);
+		}
+
+		if (g_exception_mode == PlatformFoldersExceptionMode::kExceptionMode) {
+			throw PlatformFoldersNullPointerException(platform, function_name, description);
+		}
+	}
+}
+
+// 检查路径有效性
+void checkPathValidity(const std::string& path, const std::string& platform, const std::string& function_name, const std::string& description) {
+	if (path.empty()) {
+		logError(platform, -2, function_name, description);
+
+		if (g_error_callback != nullptr) {
+			g_error_callback(platform, -2, function_name, description);
+		}
+
+		if (g_exception_mode == PlatformFoldersExceptionMode::kExceptionMode) {
+			throw PlatformFoldersInvalidPathException(platform, function_name, description);
+		}
+	}
+}
+
+// 检查容器越界
+void checkContainerBounds(size_t index, size_t size, const std::string& platform, const std::string& function_name, const std::string& description) {
+	if (index >= size) {
+		logError(platform, -3, function_name, description);
+
+		if (g_error_callback != nullptr) {
+			g_error_callback(platform, -3, function_name, description);
+		}
+
+		if (g_exception_mode == PlatformFoldersExceptionMode::kExceptionMode) {
+			throw PlatformFoldersContainerBoundsException(platform, function_name, description);
+		}
+	}
+}
+
 namespace internal {
 
 /**
@@ -104,6 +177,7 @@ namespace sago {
 namespace internal {
 
 std::string win32_utf16_to_utf8(const wchar_t* wstr) {
+	checkNullPtr(wstr, "WIN32", "win32_utf16_to_utf8", "Input wchar_t* pointer is null");
 	std::string res;
 	// If the 6th parameter is 0 then WideCharToMultiByte returns the number of bytes needed to store the result.
 	int actualSize = WideCharToMultiByte(CP_UTF8, 0, wstr, -1, nullptr, 0, nullptr, nullptr);
@@ -115,9 +189,75 @@ std::string win32_utf16_to_utf8(const wchar_t* wstr) {
 	}
 	if (actualSize == 0) {
 		// WideCharToMultiByte return 0 for errors.
-		throw std::runtime_error("UTF16 to UTF8 failed with error code: " + std::to_string(GetLastError()));
+		int error_code = GetLastError();
+		std::string description = "UTF16 to UTF8 failed with error code: " + std::to_string(error_code);
+		handleError("WIN32", error_code, "win32_utf16_to_utf8", description);
 	}
 	return res;
+}
+
+std::wstring win32_utf8_to_utf16(const char* str) {
+	checkNullPtr(str, "WIN32", "win32_utf8_to_utf16", "Input char* pointer is null");
+	std::wstring res;
+	// If the 6th parameter is 0 then MultiByteToWideChar returns the number of bytes needed to store the result.
+	int actualSize = MultiByteToWideChar(CP_UTF8, 0, str, -1, nullptr, 0);
+	if (actualSize > 0) {
+		//If the converted UTF-16 string could not be in the initial buffer. Allocate one that can hold it.
+		std::vector<wchar_t> buffer(actualSize);
+		actualSize = MultiByteToWideChar(CP_UTF8, 0, str, -1, &buffer[0], static_cast<int>(buffer.size()));
+		res = buffer.data();
+	}
+	if (actualSize == 0) {
+		// MultiByteToWideChar return 0 for errors.
+		int error_code = GetLastError();
+		std::string description = "UTF8 to UTF16 failed with error code: " + std::to_string(error_code);
+		handleError("WIN32", error_code, "win32_utf8_to_utf16", description);
+	}
+	return res;
+}
+
+bool createDirectoryIfNotExists(const std::string& path) {
+#ifdef _WIN32
+	std::wstring widePath = win32_utf8_to_utf16(path.c_str());
+	if (CreateDirectoryW(widePath.c_str(), nullptr)) {
+		// Directory created successfully
+		return true;
+	}
+	else {
+		DWORD error = GetLastError();
+		if (error == ERROR_ALREADY_EXISTS) {
+			// Directory already exists
+			return true;
+		}
+		else {
+			// Failed to create directory
+			std::string description = "Failed to create directory: " + path + ", error code: " + std::to_string(error);
+			handleError("WIN32", error, "createDirectoryIfNotExists", description);
+			// 在容错模式下返回false表示错误
+			return false;
+		}
+	}
+#else
+	// For Unix-like systems (Linux, macOS)
+	int status = mkdir(path.c_str(), S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH);
+	if (status == 0) {
+		// Directory created successfully
+		return true;
+	}
+	else {
+		if (errno == EEXIST) {
+			// Directory already exists
+			return true;
+		}
+		else {
+			// Failed to create directory
+			std::string description = "Failed to create directory: " + path + ", error code: " + std::to_string(errno);
+			handleError("UNIX", errno, "createDirectoryIfNotExists", description);
+			// 在容错模式下返回false表示错误
+			return false;
+		}
+	}
+#endif
 }
 
 }  // namesapce internal
@@ -221,42 +361,62 @@ void appendExtraFoldersTokenizer(const char* envName, const char* envValue, std:
 
 std::string getDataHome() {
 #ifdef _WIN32
-	return GetAppData();
+	std::string path = GetAppData();
 #elif defined(__APPLE__)
-	return sago::internal::getHome()+"/Library/Application Support";
+	std::string path = sago::internal::getHome()+"/Library/Application Support";
 #else
-	return getLinuxFolderDefault("XDG_DATA_HOME", ".local/share");
+	std::string path = getLinuxFolderDefault("XDG_DATA_HOME", ".local/share");
 #endif
+	if (!internal::createDirectoryIfNotExists(path)) {
+		// 在容错模式下创建目录失败，返回空字符串
+		return "";
+	}
+	return path;
 }
 
 std::string getConfigHome() {
 #ifdef _WIN32
-	return GetAppData();
+	std::string path = GetAppData();
 #elif defined(__APPLE__)
-	return sago::internal::getHome()+"/Library/Application Support";
+	std::string path = sago::internal::getHome()+"/Library/Application Support";
 #else
-	return getLinuxFolderDefault("XDG_CONFIG_HOME", ".config");
+	std::string path = getLinuxFolderDefault("XDG_CONFIG_HOME", ".config");
 #endif
+	if (!internal::createDirectoryIfNotExists(path)) {
+		// 在容错模式下创建目录失败，返回空字符串
+		return "";
+	}
+	return path;
 }
 
 std::string getCacheDir() {
 #ifdef _WIN32
-	return GetAppDataLocal();
+	std::string path = GetAppDataLocal();
 #elif defined(__APPLE__)
-	return sago::internal::getHome()+"/Library/Caches";
+	std::string path = sago::internal::getHome()+"/Library/Caches";
 #else
-	return getLinuxFolderDefault("XDG_CACHE_HOME", ".cache");
+	std::string path = getLinuxFolderDefault("XDG_CACHE_HOME", ".cache");
 #endif
+	if (!internal::createDirectoryIfNotExists(path)) {
+		// 在容错模式下创建目录失败，返回空字符串
+		return "";
+	}
+	return path;
 }
 
 std::string getStateDir() {
 #ifdef _WIN32
-	return GetAppDataLocal();
+	std::string path = GetAppDataLocal();
 #elif defined(__APPLE__)
-	return sago::internal::getHome()+"/Library/Application Support";
+	std::string path = sago::internal::getHome()+"/Library/Application Support";
 #else
-	return getLinuxFolderDefault("XDG_STATE_HOME", ".local/state");
+	std::string path = getLinuxFolderDefault("XDG_STATE_HOME", ".local/state");
 #endif
+	if (!internal::createDirectoryIfNotExists(path)) {
+		// 在容错模式下创建目录失败，返回空字符串
+		return "";
+	}
+	return path;
 }
 
 void appendAdditionalDataDirectories(std::vector<std::string>& homes) {
@@ -282,21 +442,52 @@ struct PlatformFolders::PlatformFoldersData {
 
 static void PlatformFoldersAddFromFile(const std::string& filename, std::map<std::string, std::string>& folders) {
 	std::ifstream infile(filename.c_str());
+	if (!infile.is_open()) {
+		// File doesn't exist or can't be opened, this is normal
+		return;
+	}
 	std::string line;
+	int lineNumber = 0;
 	while (std::getline(infile, line)) {
-		if (line.length() == 0 || line.at(0) == '#' || line.substr(0, 4) != "XDG_" || line.find("_DIR") == std::string::npos) {
+		lineNumber++;
+		// Skip empty lines
+		if (line.empty()) {
+			continue;
+		}
+		// Skip comment lines
+		if (line.at(0) == '#') {
+			continue;
+		}
+		// Check if line starts with XDG_ and contains _DIR
+		if (line.substr(0, 4) != "XDG_" || line.find("_DIR") == std::string::npos) {
+			std::cerr << "WARNING: Ignoring invalid line " << lineNumber << " in \"" << filename << ": " << line << "\n";
 			continue;
 		}
 		try {
+			// Check for equals sign
 			std::size_t splitPos = line.find('=');
+			if (splitPos == std::string::npos) {
+				std::cerr << "WARNING: Ignoring invalid line " << lineNumber << " in \"" << filename << ": Missing equals sign in: " << line << "\n";
+				continue;
+			}
 			std::string key = line.substr(0, splitPos);
+			// Check for opening quote
 			std::size_t valueStart = line.find('"', splitPos);
+			if (valueStart == std::string::npos) {
+				std::cerr << "WARNING: Ignoring invalid line " << lineNumber << " in \"" << filename << ": Missing opening quote in: " << line << "\n";
+				continue;
+			}
+			// Check for closing quote
 			std::size_t valueEnd = line.find('"', valueStart+1);
+			if (valueEnd == std::string::npos) {
+				std::cerr << "WARNING: Ignoring invalid line " << lineNumber << " in \"" << filename << ": Missing closing quote in: " << line << "\n";
+				continue;
+			}
 			std::string value = line.substr(valueStart+1, valueEnd - valueStart - 1);
 			folders[key] = value;
 		}
 		catch (std::exception&  e) {
-			std::cerr << "WARNING: Failed to process \"" << line << "\" from \"" << filename << "\". Error: "<< e.what() << "\n";
+			std::cerr << "WARNING: Failed to process line " << lineNumber << " in \"" << filename << ": " << line << ". Error: "<< e.what() << "\n";
 			continue;
 		}
 	}
@@ -467,3 +658,4 @@ std::string getSaveGamesFolder2() {
 }
 
 }  //namespace sago
+
